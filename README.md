@@ -11,8 +11,9 @@ to read. AwayView switches the Mac to a lower resolution so everything is
 bigger, then switches back when you leave.
 
 ## How it works
-- A menu bar app polls established TCP connections to a watched port
-  (default 5900 = macOS Screen Sharing) via sysctl — no root, no shell-outs.
+- A menu bar app polls established TCP connections to the watched ports
+  (default 5900 = macOS Screen Sharing and 7455 = [Sill](https://getsill.app)
+  Remote Access, for iPhone and iPad) via sysctl — no root, no shell-outs.
 - If the peer address falls inside configured CIDR ranges
   (default: the Tailscale range 100.64.0.0/10 + fd7a:115c:a1e0::/48),
   the display switches to a low resolution after a short settle delay.
@@ -53,7 +54,7 @@ effect the next time you launch AwayView. Automatic checking can be turned off
 in Settings.
 
 ## Settings
-Menu → Settings…: watched port, remote CIDR ranges (one per line; empty list
+Menu → Settings…: watched ports (comma-separated), remote CIDR ranges (one per line; empty list
 disables automatic switching), launch at login. Changes apply within seconds.
 
 ## Hooks

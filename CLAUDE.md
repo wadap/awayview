@@ -20,7 +20,8 @@ SwiftPM 単体 (Xcode プロジェクトなし)。`make build` が dist/AwayView
   列挙 + CIDRMatcher 判定。SettingsBackedConnection が毎 tick 設定を読む
 - `Sources/AwayView/CIDRMatcher.swift` — CIDR リスト判定 (既定 Tailscale 範囲)
 - `Sources/AwayView/SettingsStore.swift` — UserDefaults (suite
-  com.wadap.AwayView)。Port/CIDRs/Mode/ResLow/ResHigh
+  com.wadap.AwayView)。Ports (旧 Port)/CIDRs/Mode/ResLow/ResHigh。監視ポートは複数
+  (既定 5900 = 画面共有 + 7455 = Sill の Remote Access)
 - `Sources/AwayView/ObservationWriter.swift` — ~/.local/state/awayview/ に
   state + watch.log を出力 (書き込み専用・英語固定)
 - `Sources/AwayView/DisplayController.swift` — CoreGraphics 直叩きの表示制御

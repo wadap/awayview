@@ -6,11 +6,13 @@ enum WatchMode {
 
 // UserDefaults ベースの設定と手動モード。旧ファイルフラグ
 // (override / force_low / res_high / res_low) の後継。StateMachine へは
-// FlagReading として渡す。キー: Port / CIDRs / Mode / ModeChangedAt / ResLow /
+// FlagReading として渡す。キー: Ports (旧 Port) / CIDRs / Mode / ModeChangedAt / ResLow /
 // ResHigh / AutoCheckUpdates / LastCheckedAt
 final class SettingsStore: FlagReading {
     static let suiteName = "com.wadap.AwayView"
-    static let defaultPort: UInt16 = 5900
+    /// 5900 = macOS 画面共有、7455 = Sill の Remote Access (iPhone / iPad から VPN 越し)
+    static let defaultPorts: [UInt16] = [5900, 7455]
+    private static let legacyDefaultPort = 5900
 
     private let defaults: UserDefaults
     private let now: () -> Date
@@ -27,12 +29,42 @@ final class SettingsStore: FlagReading {
 
     // --- 監視設定 -----------------------------------------------------
 
-    var port: UInt16 {
+    /// 監視するローカルポート (重複なし・保存順)。どれか 1 つへの接続で「リモート接続中」。
+    /// 未保存のときは旧キー Port を読む: 既定の 5900 のまま (または未設定) なら現在の既定へ、
+    /// 変更されていればその 1 つだけを引き継ぐ
+    var ports: [UInt16] {
         get {
-            let v = defaults.integer(forKey: "Port")
-            return (1...65535).contains(v) ? UInt16(v) : Self.defaultPort
+            if let saved = defaults.array(forKey: "Ports") {
+                let valid = Self.normalize(saved.compactMap { $0 as? Int })
+                return valid.isEmpty ? Self.defaultPorts : valid
+            }
+            let legacy = defaults.integer(forKey: "Port")
+            if legacy != Self.legacyDefaultPort, (1...65535).contains(legacy) { return [UInt16(legacy)] }
+            return Self.defaultPorts
         }
-        set { defaults.set(Int(newValue), forKey: "Port") }
+        set { defaults.set(Self.normalize(newValue.map(Int.init)).map(Int.init), forKey: "Ports") }
+    }
+
+    /// 範囲外を捨て、順序を保って重複を除く (defaults 手書きで壊された値への備え)
+    private static func normalize(_ values: [Int]) -> [UInt16] {
+        var seen = Set<UInt16>()
+        return values.compactMap { v in
+            guard (1...65535).contains(v) else { return nil }
+            let port = UInt16(v)
+            return seen.insert(port).inserted ? port : nil
+        }
+    }
+
+    /// 設定欄の文字列 ("5900, 7455") を解釈する。1 つでも不正なら nil
+    static func parsePorts(_ text: String) -> [UInt16]? {
+        let tokens = text.split(whereSeparator: { $0 == "," || $0.isWhitespace })
+        guard !tokens.isEmpty else { return nil }
+        var values: [Int] = []
+        for token in tokens {
+            guard let v = Int(token), (1...65535).contains(v) else { return nil }
+            values.append(v)
+        }
+        return normalize(values)
     }
 
     var cidrs: [String] {

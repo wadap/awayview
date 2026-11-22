@@ -34,7 +34,7 @@
 "settings.launch_at_login" = "ログイン時に起動";
 "settings.save" = "保存";
 "settings.saved" = "保存しました。数秒以内に反映されます。";
-"settings.error.port" = "ポートは 1〜65535 の整数で入力してください。";
+"settings.error.port" = "ポートは 1〜65535 の整数をカンマ区切りで入力してください。";
 "settings.error.cidr" = "不正な CIDR: %@";
 
 /* updates */

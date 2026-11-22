@@ -4,13 +4,13 @@ import XCTest
 final class ConnectionMonitorSmokeTests: XCTestCase {
     // 実カーネルバッファを歩いてクラッシュしないこと (中身は環境依存なので緩い検証)
     func testWalksRealBufferWithoutCrash() {
-        _ = ConnectionMonitor(localPort: 5900).establishedForeignIPs()
-        _ = ConnectionMonitor(localPort: 22).establishedForeignIPs()
+        _ = ConnectionMonitor(localPorts: [5900, 7455]).establishedForeignIPs()
+        _ = ConnectionMonitor(localPorts: [22]).establishedForeignIPs()
     }
 
     // localPort フィルタ: 存在しないはずのポートでは空になる
     func testFiltersByLocalPort() {
-        XCTAssertEqual(ConnectionMonitor(localPort: 1).establishedForeignIPs(), [])
+        XCTAssertEqual(ConnectionMonitor(localPorts: [1]).establishedForeignIPs(), [])
     }
 }
 
@@ -20,7 +20,7 @@ final class ConnectionProbeTests: XCTestCase {
 
     /// lister をすげ替えたモニタ。code < 0 はエラー、>= 0 は ips を書き込んだ件数
     private func monitor(code: Int32, ips: [String] = []) -> ConnectionMonitor {
-        ConnectionMonitor(localPort: 5900, matcher: cidrs) { _, out, cap in
+        ConnectionMonitor(localPorts: [5900], matcher: cidrs) { _, out, cap in
             let text = ips.joined(separator: "\n")
             if !text.isEmpty {
                 let bytes = Array(text.utf8CString)
@@ -52,5 +52,49 @@ final class ConnectionProbeTests: XCTestCase {
     func testEnumerationErrorIsDistinctFromEmptyList() {
         XCTAssertNil(monitor(code: -1).enumerateForeignIPs())
         XCTAssertEqual(monitor(code: 0).enumerateForeignIPs(), [])
+    }
+}
+
+// 複数ポートの監視。画面共有 (5900) 以外の経路 (Sill の 7455 など) でも下げるため
+final class MultiPortProbeTests: XCTestCase {
+    private let cidrs = CIDRMatcher(["100.64.0.0/10"])
+
+    /// ポートごとに結果を返すモニタ。表に無いポートは 0 件、failing は列挙エラー
+    private func monitor(_ table: [UInt16: [String]], ports: [UInt16],
+                         failing: Set<UInt16> = []) -> ConnectionMonitor {
+        ConnectionMonitor(localPorts: ports, matcher: cidrs) { port, out, cap in
+            if failing.contains(port) { return -1 }
+            let ips = table[port] ?? []
+            guard !ips.isEmpty else { return 0 }
+            let bytes = Array(ips.joined(separator: "\n").utf8CString)
+            precondition(bytes.count <= cap)
+            for (i, b) in bytes.enumerated() { out[i] = b }
+            return Int32(ips.count)
+        }
+    }
+
+    func testConnectionOnSecondPortIsRemote() {
+        XCTAssertEqual(monitor([7455: ["100.79.107.126"]], ports: [5900, 7455]).probe(),
+                       .remote("100.79.107.126"))
+    }
+
+    func testUnwatchedPortIsIgnored() {
+        XCTAssertEqual(monitor([7455: ["100.79.107.126"]], ports: [5900]).probe(),
+                       ConnectionProbe.none)
+    }
+
+    func testCollectsForeignIPsAcrossPorts() {
+        let m = monitor([5900: ["192.168.1.5"], 7455: ["100.79.107.126"]], ports: [5900, 7455])
+        XCTAssertEqual(m.enumerateForeignIPs(), ["192.168.1.5", "100.79.107.126"])
+        XCTAssertEqual(m.probe(), .remote("100.79.107.126"), "CIDR 外の接続に隠されない")
+    }
+
+    func testFailureOnAnyPortIsUnavailable() {
+        // 5900 は 0 件で読めたが 7455 が読めない → 「接続なし」と言い切れない
+        XCTAssertEqual(monitor([:], ports: [5900, 7455], failing: [7455]).probe(), .unavailable)
+    }
+
+    func testNoPortsIsNone() {
+        XCTAssertEqual(monitor([5900: ["100.79.107.126"]], ports: []).probe(), ConnectionProbe.none)
     }
 }

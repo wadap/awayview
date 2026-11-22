@@ -28,13 +28,13 @@
 
 /* settings */
 "settings.title" = "AwayView Settings";
-"settings.port" = "Port to watch:";
+"settings.port" = "Ports to watch:";
 "settings.cidrs" = "Remote IP ranges (CIDR, one per line):";
 "settings.cidrs.note" = "Empty list disables automatic switching. Default is the Tailscale range.";
 "settings.launch_at_login" = "Launch at login";
 "settings.save" = "Save";
 "settings.saved" = "Saved. Applies within a few seconds.";
-"settings.error.port" = "Port must be an integer between 1 and 65535.";
+"settings.error.port" = "Enter ports as integers between 1 and 65535, separated by commas.";
 "settings.error.cidr" = "Invalid CIDR: %@";
 
 /* updates */
