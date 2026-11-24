@@ -62,6 +62,12 @@ Executable files in `~/.config/awayview/hooks/on_low.d/` and `on_high.d/`
 run (in name order) after each successful switch. Failures are logged and
 never block the watcher.
 
+Menu → Hooks lists them per event, with a checkmark on the enabled ones. Each
+hook has a submenu: the result of its last run since launch, Enabled (toggles
+the executable bit, same as `chmod`), Run Now, and Show in Finder. A hook whose
+last run failed is marked ⚠️. Add or remove hooks by adding or removing files
+(Open Hooks Folder).
+
 ## Observability
 `~/.local/state/awayview/state` (current STATE/REMOTE_IP/CHANGED_AT) and
 `~/.local/state/awayview/watch.log`.

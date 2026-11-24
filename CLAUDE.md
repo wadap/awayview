@@ -30,7 +30,8 @@ SwiftPM 単体 (Xcode プロジェクトなし)。`make build` が dist/AwayView
 - `Sources/AwayView/MenuController.swift` — NSStatusItem メニュー
 - `Sources/AwayView/HotKey.swift` — Carbon のグローバルホットキー (当て直し ⌃⌥⌘R)
 - `Sources/AwayView/SettingsWindow.swift` — SwiftUI 設定ウィンドウ
-- `Sources/AwayView/Hooks.swift` — ~/.config/awayview/hooks/on_{low,high}.d/
+- `Sources/AwayView/Hooks.swift` — ~/.config/awayview/hooks/on_{low,high}.d/。
+  一覧・有効/無効 (= 実行ビット)・直近の結果はメニューの「フック」から見える
 - `Sources/CShim/` — XNU 非公開 ABI (pcblist_n) の C シム
 
 ## 設計上の要点（変更時に壊しやすい所）

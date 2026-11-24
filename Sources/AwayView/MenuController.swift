@@ -364,6 +364,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(relinkItem)
         menu.addItem(.separator())
 
+        menu.addItem(hooksParent())
+
         let logItem = NSMenuItem(title: L("menu.open_log"), action: #selector(openLog), keyEquivalent: "")
         logItem.target = self
         menu.addItem(logItem)
@@ -448,6 +450,108 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         parent.submenu = submenu
         return parent
+    }
+
+    // --- フック ----------------------------------------------------------
+
+    /// フックの一覧・有効 / 無効・直近の結果をまとめたサブメニュー。
+    /// 有効 = 実行ビットなので、ここでの切り替えは chmod と同じ
+    private func hooksParent() -> NSMenuItem {
+        let parent = NSMenuItem(title: L("menu.hooks"), action: nil, keyEquivalent: "")
+        let submenu = NSMenu()
+        for event in Hooks.events {
+            submenu.addItem(disabled(L("hooks.\(event)")))
+            let scripts = Hooks.list(event)
+            if scripts.isEmpty {
+                let none = disabled(L("hooks.none"))
+                none.indentationLevel = 1
+                submenu.addItem(none)
+            }
+            for script in scripts {
+                submenu.addItem(hookItem(script))
+            }
+            submenu.addItem(.separator())
+        }
+        let open = NSMenuItem(title: L("hooks.open_folder"), action: #selector(openHooksFolder), keyEquivalent: "")
+        open.target = self
+        submenu.addItem(open)
+        parent.submenu = submenu
+        return parent
+    }
+
+    private func hookItem(_ script: HookScript) -> NSMenuItem {
+        let last = Hooks.lastRun(of: script.url)
+        let failed = last.map { !$0.outcome.isSuccess } ?? false
+        let item = NSMenuItem(title: failed ? "\(script.name) ⚠️" : script.name, action: nil, keyEquivalent: "")
+        item.indentationLevel = 1
+        item.state = script.isEnabled ? .on : .off
+
+        let submenu = NSMenu()
+        submenu.addItem(disabled(hookStatusLabel(last)))
+        submenu.addItem(.separator())
+
+        let toggle = NSMenuItem(title: L("hooks.enabled"), action: #selector(toggleHook(_:)), keyEquivalent: "")
+        toggle.target = self
+        toggle.representedObject = script
+        toggle.state = script.isEnabled ? .on : .off
+        submenu.addItem(toggle)
+
+        let run = NSMenuItem(title: L("hooks.run_now"),
+                             action: script.isEnabled ? #selector(runHookNow(_:)) : nil, keyEquivalent: "")
+        run.target = self
+        run.representedObject = script
+        run.isEnabled = script.isEnabled
+        submenu.addItem(run)
+
+        let reveal = NSMenuItem(title: L("hooks.reveal"), action: #selector(revealHook(_:)), keyEquivalent: "")
+        reveal.target = self
+        reveal.representedObject = script
+        submenu.addItem(reveal)
+
+        item.submenu = submenu
+        return item
+    }
+
+    private func hookStatusLabel(_ last: HookRun?) -> String {
+        guard let last else { return L("hooks.last.never") }
+        let f = DateFormatter()
+        f.dateFormat = "MM-dd HH:mm"
+        let at = f.string(from: last.at)
+        switch last.outcome {
+        case .exited(0): return L("hooks.last.ok", at)
+        case .exited(let status): return L("hooks.last.exit", at, Int(status))
+        case .launchFailed(let reason): return L("hooks.last.launch_failed", at, reason)
+        }
+    }
+
+    @objc private func toggleHook(_ sender: NSMenuItem) {
+        guard let script = sender.representedObject as? HookScript else { return }
+        do {
+            try Hooks.setEnabled(script.url, !script.isEnabled)
+        } catch {
+            alert(L("hooks.toggle_failed", script.name, error.localizedDescription))
+        }
+    }
+
+    @objc private func runHookNow(_ sender: NSMenuItem) {
+        guard let script = sender.representedObject as? HookScript else { return }
+        Hooks.runNow(script)
+    }
+
+    // 開くのではなく Finder で選択する。拡張子の無い実行ファイルを開くと
+    // ターミナルで実行されてしまう
+    @objc private func revealHook(_ sender: NSMenuItem) {
+        guard let script = sender.representedObject as? HookScript else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([script.url])
+    }
+
+    @objc private func openHooksFolder() {
+        // 初回でも置き場所が分かるよう、無ければ作ってから開く
+        for event in Hooks.events {
+            try? FileManager.default.createDirectory(at: Hooks.directory(for: event),
+                                                     withIntermediateDirectories: true)
+        }
+        NSWorkspace.shared.open(Hooks.hooksDir)
     }
 
     // --- アクション -------------------------------------------------------
