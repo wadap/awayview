@@ -74,6 +74,7 @@ enum DisplayController {
     /// ディスプレイの出力モードを設定し直す (実機で確認済み) ので、どこかへ行って
     /// 戻れば映像リンクは張り直される。ウィンドウを動かさないよう、ポイント解像度が
     /// 同じでスケールだけ違うモードを優先し、無ければリフレッシュレート違いを使う
+    /// (実機の LG 5K2K は同一解像度のレート違いを公開しないので、レートだけには頼れない)
     static func relinkDetour(for current: DisplayModeInfo, in modes: [DisplayModeInfo]) -> DisplayModeInfo? {
         let sameSize = modes.filter { $0.width == current.width && $0.height == current.height }
         let otherScale = sameSize
@@ -114,8 +115,6 @@ struct SystemDisplayEnvironment: DisplayEnvironment {
 // ---------------------------------------------------------------------------
 
 final class RealDisplayController: DisplayControlling {
-    static let suiteName = "com.wadap.AwayView"
-
     private let defaults: UserDefaults
     private let environment: DisplayEnvironment
     var log: (String) -> Void = { _ in }
@@ -123,9 +122,7 @@ final class RealDisplayController: DisplayControlling {
     private var deferring = false   // 保留中か (出入りのログを 1 回ずつにするため)
     private var failureLog = LogThrottle()
 
-    // suiteName が自 bundle id と同一のとき UserDefaults(suiteName:) は nil を
-    // 返す (.app 実行時)。その場合 .standard が同じドメインを指すのでフォールバック
-    init(defaults: UserDefaults = UserDefaults(suiteName: RealDisplayController.suiteName) ?? .standard,
+    init(defaults: UserDefaults = .awayView(),
          environment: DisplayEnvironment = SystemDisplayEnvironment(),
          clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
         self.defaults = defaults

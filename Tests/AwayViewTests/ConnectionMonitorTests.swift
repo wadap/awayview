@@ -12,6 +12,39 @@ final class ConnectionMonitorSmokeTests: XCTestCase {
     func testFiltersByLocalPort() {
         XCTAssertEqual(ConnectionMonitor(localPorts: [1]).establishedForeignIPs(), [])
     }
+
+    // ループバックに本物の接続を 1 本張り、カーネルのバッファからそれを見つけること。
+    // CShim の構造体レイアウトやブロックの歩き方 (8 バイト境界への切り上げ) が
+    // 崩れると、エラーにならず「接続 0 件」を返す。それを検出できるのはこのテストだけ
+    func testFindsRealEstablishedConnection() throws {
+        let listener = socket(AF_INET, SOCK_STREAM, 0)
+        XCTAssertGreaterThanOrEqual(listener, 0)
+        defer { close(listener) }
+
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_addr.s_addr = inet_addr("127.0.0.1")   // sin_port = 0: 空きポートを割り当てさせる
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        func withSockaddr<T>(_ body: (UnsafeMutablePointer<sockaddr>) -> T) -> T {
+            withUnsafeMutablePointer(to: &addr) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1, body)
+            }
+        }
+        XCTAssertEqual(withSockaddr { Darwin.bind(listener, $0, length) }, 0, "bind: errno \(errno)")
+        XCTAssertEqual(listen(listener, 1), 0)
+        XCTAssertEqual(withSockaddr { getsockname(listener, $0, &length) }, 0)
+        let port = UInt16(bigEndian: addr.sin_port)
+
+        let client = socket(AF_INET, SOCK_STREAM, 0)
+        defer { close(client) }
+        XCTAssertEqual(withSockaddr { connect(client, $0, length) }, 0, "connect: errno \(errno)")
+        let accepted = accept(listener, nil, nil)
+        XCTAssertGreaterThanOrEqual(accepted, 0)
+        defer { close(accepted) }
+
+        XCTAssertEqual(ConnectionMonitor(localPorts: [port]).enumerateForeignIPs(), ["127.0.0.1"])
+    }
 }
 
 // 列挙結果の三値化。ここが潰れると一過性の sysctl 失敗が「切断」に化ける

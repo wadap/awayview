@@ -4,12 +4,21 @@ enum WatchMode {
     case auto, high, low
 }
 
+extension UserDefaults {
+    static let awayViewSuite = "com.wadap.AwayView"
+
+    /// アプリの設定ドメイン。.app として動くとき suite 名は自 bundle id と同じになり、
+    /// その場合 suite 指定の初期化は nil を返す。同じドメインを指すのは .standard
+    static func awayView(open: (String) -> UserDefaults? = { UserDefaults(suiteName: $0) }) -> UserDefaults {
+        open(awayViewSuite) ?? .standard
+    }
+}
+
 // UserDefaults ベースの設定と手動モード。旧ファイルフラグ
 // (override / force_low / res_high / res_low) の後継。StateMachine へは
 // FlagReading として渡す。キー: Ports (旧 Port) / CIDRs / Mode / ModeChangedAt / ResLow /
 // ResHigh / AutoCheckUpdates / LastCheckedAt
 final class SettingsStore: FlagReading {
-    static let suiteName = "com.wadap.AwayView"
     /// 5900 = macOS 画面共有、7455 = Sill の Remote Access (iPhone / iPad から VPN 越し)
     static let defaultPorts: [UInt16] = [5900, 7455]
     private static let legacyDefaultPort = 5900
@@ -22,9 +31,9 @@ final class SettingsStore: FlagReading {
         self.now = now
     }
 
-    /// アプリ本体用。suite 名が自 bundle id と同一のとき nil になるため .standard へフォールバック
+    /// アプリ本体用
     convenience init() {
-        self.init(defaults: UserDefaults(suiteName: SettingsStore.suiteName) ?? .standard)
+        self.init(defaults: .awayView())
     }
 
     // --- 監視設定 -----------------------------------------------------

@@ -3,6 +3,7 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <netinet/in.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/sysctl.h>
@@ -75,11 +76,67 @@ struct my_xtcpcb_n {
 
 #pragma pack()
 
+/* pack(4) が外れると inp_ppcb が 24 へずれ、以降のフィールドを読み違えて
+   「接続 0 件」を返し続ける (エラーにならない)。ビルドで止める */
+_Static_assert(offsetof(struct my_xinpcb_n, inp_ppcb) == 20,
+               "my_xinpcb_n must be laid out with #pragma pack(4), as XNU defines it");
+_Static_assert(offsetof(struct my_xinpcb_n, inp_dependfaddr) == 48,
+               "my_xinpcb_n layout drifted from XNU's xinpcb_n");
+_Static_assert(offsetof(struct my_xtcpcb_n, t_state) == 36,
+               "my_xtcpcb_n layout drifted from XNU's xtcpcb_n");
+
 #define MY_XSO_INPCB 0x10u
 #define MY_XSO_TCPCB 0x20u
 #define MY_INP_IPV4 0x1u
 #define MY_INP_IPV6 0x2u
 #define MY_TCPS_ESTABLISHED 4
+
+int css_walk_pcblist(const char *buf, size_t len, uint16_t local_port, char *out, size_t out_len) {
+    if (buf == NULL || out == NULL || out_len == 0) return -1;
+    out[0] = '\0';
+    if (len < sizeof(struct my_xinpgen)) return 0;
+
+    size_t off = ((const struct my_xinpgen *)buf)->xig_len;
+    const struct my_xinpcb_n *inp = NULL;
+    size_t used = 0;
+    int count = 0;
+
+    while (off + 2 * sizeof(uint32_t) <= len) {
+        uint32_t xi_len, xi_kind;
+        memcpy(&xi_len, buf + off, sizeof(xi_len));
+        memcpy(&xi_kind, buf + off + 4, sizeof(xi_kind));
+        if (xi_len == 0) break;
+
+        if (xi_kind == MY_XSO_INPCB && off + sizeof(struct my_xinpcb_n) <= len) {
+            inp = (const struct my_xinpcb_n *)(buf + off);
+        } else if (xi_kind == MY_XSO_TCPCB && off + sizeof(struct my_xtcpcb_n) <= len) {
+            const struct my_xtcpcb_n *tcp = (const struct my_xtcpcb_n *)(buf + off);
+            if (inp != NULL && tcp->t_state == MY_TCPS_ESTABLISHED &&
+                ntohs(inp->inp_lport) == local_port) {
+                char ip[INET6_ADDRSTRLEN] = {0};
+                if (inp->inp_vflag & MY_INP_IPV4) {
+                    inet_ntop(AF_INET, &inp->inp_dependfaddr.inp46_foreign.ia46_addr4,
+                              ip, sizeof(ip));
+                } else if (inp->inp_vflag & MY_INP_IPV6) {
+                    inet_ntop(AF_INET6, &inp->inp_dependfaddr.inp6_foreign, ip, sizeof(ip));
+                }
+                size_t iplen = strlen(ip);
+                if (iplen > 0 && used + iplen + 2 < out_len) {
+                    if (used > 0) out[used++] = '\n';
+                    memcpy(out + used, ip, iplen);
+                    used += iplen;
+                    out[used] = '\0';
+                    count++;
+                }
+            }
+            inp = NULL;
+        }
+        /* ブロックは 8 バイト境界に切り上げて並ぶ (xnu の ROUNDUP64 相当) */
+        off += (xi_len + 7u) & ~(size_t)7u;
+    }
+
+    return count;
+}
 
 int css_list_established_foreign(uint16_t local_port, char *out, size_t out_len) {
     if (out == NULL || out_len == 0) return -1;
@@ -120,45 +177,7 @@ int css_list_established_foreign(uint16_t local_port, char *out, size_t out_len)
         return -1;
     }
 
-    size_t off = ((struct my_xinpgen *)buf)->xig_len;
-    const struct my_xinpcb_n *inp = NULL;
-    size_t used = 0;
-    int count = 0;
-
-    while (off + 2 * sizeof(uint32_t) <= len) {
-        uint32_t xi_len, xi_kind;
-        memcpy(&xi_len, buf + off, sizeof(xi_len));
-        memcpy(&xi_kind, buf + off + 4, sizeof(xi_kind));
-        if (xi_len == 0) break;
-
-        if (xi_kind == MY_XSO_INPCB && off + sizeof(struct my_xinpcb_n) <= len) {
-            inp = (const struct my_xinpcb_n *)(buf + off);
-        } else if (xi_kind == MY_XSO_TCPCB && off + sizeof(struct my_xtcpcb_n) <= len) {
-            const struct my_xtcpcb_n *tcp = (const struct my_xtcpcb_n *)(buf + off);
-            if (inp != NULL && tcp->t_state == MY_TCPS_ESTABLISHED &&
-                ntohs(inp->inp_lport) == local_port) {
-                char ip[INET6_ADDRSTRLEN] = {0};
-                if (inp->inp_vflag & MY_INP_IPV4) {
-                    inet_ntop(AF_INET, &inp->inp_dependfaddr.inp46_foreign.ia46_addr4,
-                              ip, sizeof(ip));
-                } else if (inp->inp_vflag & MY_INP_IPV6) {
-                    inet_ntop(AF_INET6, &inp->inp_dependfaddr.inp6_foreign, ip, sizeof(ip));
-                }
-                size_t iplen = strlen(ip);
-                if (iplen > 0 && used + iplen + 2 < out_len) {
-                    if (used > 0) out[used++] = '\n';
-                    memcpy(out + used, ip, iplen);
-                    used += iplen;
-                    out[used] = '\0';
-                    count++;
-                }
-            }
-            inp = NULL;
-        }
-        /* ブロックは 8 バイト境界に切り上げて並ぶ (xnu の ROUNDUP64 相当) */
-        off += (xi_len + 7u) & ~(size_t)7u;
-    }
-
+    int count = css_walk_pcblist(buf, len, local_port, out, out_len);
     free(buf);
     return count;
 }
