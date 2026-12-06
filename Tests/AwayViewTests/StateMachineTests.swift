@@ -169,12 +169,14 @@ final class StateMachineTests: XCTestCase {
     func testFailedRestoreDoesNotAdvance() {
         goLow()
         let capturesBefore = display.count("capture")
+        let hooksBefore = highHooks
         flags.overrideHigh = true
         display.restoreResult = .failed
         sm.tick()
         sm.tick()
         XCTAssertEqual(lastState, .low, "復帰失敗中は state を進めない")
         XCTAssertEqual(display.count("capture"), capturesBefore, "失敗中は capture しない (誤学習ガード)")
+        XCTAssertEqual(highHooks, hooksBefore, "失敗中は on_high を発火しない")
         display.restoreResult = .ok
         time += 60                      // バックオフ明け
         sm.tick()
@@ -236,9 +238,11 @@ final class StateMachineTests: XCTestCase {
         display.applyLowResult = .failed
         sm.tick()
         XCTAssertEqual(lastState, .home, "適用失敗中は state を進めない")
+        XCTAssertEqual(lowHooks, 0, "失敗中は on_low を発火しない")
         display.applyLowResult = .ok
         sm.tick()
         XCTAssertEqual(lastState, .lowManual)
+        XCTAssertEqual(lowHooks, 1)
     }
 
     // --- helper -----------------------------------------------------------
@@ -434,6 +438,20 @@ final class StateMachineTests: XCTestCase {
         display.restoreResult = .ok
         sm.tick()
         XCTAssertEqual(lastState, .home)
+    }
+
+    // 28) low が続くあいだはホームを学習しない (下げた解像度をホームと誤学習しないため)。
+    //     capture は下げる直前の 1 回 (未キャッシュ時のみ) だけ。再適用でも手動 low でも同じ
+    func testSteadyLowNeverCapturesHome() {
+        goLow()
+        let followsBefore = display.count("capture:follow")
+        for _ in 0..<3 { sm.tick() }
+        flags.resLow = "1280x540"
+        sm.tick()
+        flags.forceLow = true
+        for _ in 0..<3 { sm.tick() }
+        XCTAssertEqual(display.count("capture:follow"), followsBefore)
+        XCTAssertEqual(display.count("capture:ifMissing"), 1)
     }
 
     private func goLow() {

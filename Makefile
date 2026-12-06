@@ -38,7 +38,7 @@ check: ## 型チェック (debug build)
 	swift build
 
 test:
-	DEVELOPER_DIR=$(DEVELOPER_DIR) bash -o pipefail -c 'swift test 2>&1 | grep -E "Executed|error:"'
+	DEVELOPER_DIR=$(DEVELOPER_DIR) bash -o pipefail -c 'swift test 2>&1 | grep -E "Executed|error:|Precondition failed"'
 
 icon: ## assets/icon.svg から AppIcon.icns を生成 (要 librsvg)
 	rm -rf dist/AppIcon.iconset
