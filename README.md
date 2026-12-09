@@ -39,8 +39,11 @@ Or download the notarized app from
     make install       # builds dist/AwayView.app, copies to ~/Applications, launches
 
 ## Menu bar
-🏠 home / 💻 low / 📌 pinned high / ⚠️ no target display.
+🏠 home / 💻 low / 📌 pinned high / 📌💻 pinned low / ⚠️ no target display.
 Modes: Automatic / High resolution (home) / Low resolution (away).
+A pinned mode lasts until the remote connection next starts or ends, then the
+app goes back to Automatic. A low resolution pinned during a remote session
+does not stay on the display after you disconnect.
 Resolution pickers for both high and low sides.
 
 The menu also shows the running version and checks GitHub for newer releases

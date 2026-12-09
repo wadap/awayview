@@ -55,3 +55,23 @@ final class ObservationWriter {
         }
     }
 }
+
+// watch.log に書く遷移の文言 (英語固定)。接続があれば相手とポートも残す:
+// 「誰が・どのサービスへつないで下がったか」は、あとからログでしか追えない
+extension WatchState {
+    func transitionLog(peer: RemotePeer?) -> String {
+        let via = peer.map { "\($0.ip) on port \($0.port)" }
+        switch self {
+        case .low: return "-> LOW (remote connection\(via.map { " " + $0 } ?? ""))"
+        case .lowManual: return "-> LOW (manual\(via.map { ", connection " + $0 } ?? ""))"
+        case .override: return "-> HIGH (override\(via.map { ", connection " + $0 } ?? ""))"
+        case .home: return "-> HIGH (restored)"
+        }
+    }
+
+    /// 手動モードを自動判定へ戻したときの行。peer は戻すきっかけになった接続 (切断なら nil)
+    static func manualReleaseLog(by peer: RemotePeer?) -> String {
+        guard let peer else { return "-- manual mode released (connection ended)" }
+        return "-- manual mode released (connection from \(peer.ip) on port \(peer.port))"
+    }
+}

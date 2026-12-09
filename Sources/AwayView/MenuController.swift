@@ -3,6 +3,19 @@ import Carbon.HIToolbox
 
 // メニューバー UI とアプリ全体の組み立て。メニュー構成は SwiftBar 版と同一
 // (3 モードラジオ + 解像度サブメニュー + ログ + 常駐設定 + 終了)。
+extension WatchState {
+    /// メニューバーのアイコン。状態ごとに別の絵にする: 手動の低解像度が自動の低解像度と
+    /// 同じ絵だと、手元で見ても「固定したまま」だと気づけない
+    var icon: String {
+        switch self {
+        case .home: "🏠"
+        case .low: "💻"
+        case .lowManual: "📌💻"
+        case .override: "📌"
+        }
+    }
+}
+
 final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let writer: ObservationWriter
     private let settings: SettingsStore
@@ -17,7 +30,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var relinkHotKey: HotKey?
 
     private var currentState: WatchState = .home
-    private var currentIP: String?
+    private var currentPeer: RemotePeer?
     private var lastLogged: WatchState?
     private let origin = InstallOrigin.detect()
     private let version = AppVersion.current()
@@ -41,8 +54,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             connection: SettingsBackedConnection(settings: settings),
             display: display,
             flags: settings
-        ) { [weak self] state, ip in
-            self?.stateChanged(state, ip)
+        ) { [weak self] state, peer in
+            self?.stateChanged(state, peer)
         }
         machine.onLowApplied = { Hooks.run("on_low") }
         machine.onHighRestored = { Hooks.run("on_high") }
@@ -50,6 +63,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // 連続すると sysctl 側の恒常的な問題を示す
         machine.onProbeUnavailable = { [writer] in
             writer.log("!! connection probe unavailable (holding previous state)")
+        }
+        machine.onManualReleased = { [writer] peer in
+            writer.log(WatchState.manualReleaseLog(by: peer))
         }
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -137,33 +153,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         writer.log("-- paused (\(reason))")
     }
 
-    private func stateChanged(_ state: WatchState, _ ip: String?) {
+    private func stateChanged(_ state: WatchState, _ peer: RemotePeer?) {
         currentState = state
-        currentIP = ip
+        currentPeer = peer
         if state != lastLogged {
-            switch state {
-            case .low: writer.log("-> LOW (remote connection)")
-            case .lowManual: writer.log("-> LOW (manual)")
-            case .override: writer.log("-> HIGH (override)")
-            case .home: writer.log("-> HIGH (restored)")
-            }
+            writer.log(state.transitionLog(peer: peer))
             lastLogged = state
         }
-        writer.writeState(state, remoteIP: ip)
+        writer.writeState(state, remoteIP: peer?.ip)
     }
 
     private func updateIcon() {
-        let icon: String
-        if display.resolveTarget() == nil {
-            icon = "⚠️"
-        } else {
-            switch currentState {
-            case .low, .lowManual: icon = "💻"
-            case .override: icon = "📌"
-            case .home: icon = "🏠"
-            }
-        }
-        statusItem.button?.title = icon
+        statusItem.button?.title = display.resolveTarget() == nil ? "⚠️" : currentState.icon
     }
 
     // --- 更新 ------------------------------------------------------------
@@ -344,7 +345,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         menu.addItem(disabled(L("menu.state", stateLabel())))
-        menu.addItem(disabled(L("menu.connection", currentIP ?? L("menu.connection.none"))))
+        menu.addItem(disabled(L("menu.connection", currentPeer?.ip ?? L("menu.connection.none"))))
         menu.addItem(.separator())
 
         let mode = settings.currentMode

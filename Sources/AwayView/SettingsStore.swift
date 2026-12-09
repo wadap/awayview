@@ -16,9 +16,9 @@ extension UserDefaults {
 
 // UserDefaults ベースの設定と手動モード。旧ファイルフラグ
 // (override / force_low / res_high / res_low) の後継。StateMachine へは
-// FlagReading として渡す。キー: Ports (旧 Port) / CIDRs / Mode / ModeChangedAt / ResLow /
-// ResHigh / AutoCheckUpdates / LastCheckedAt
-final class SettingsStore: FlagReading {
+// ModeFlags として渡す。キー: Ports (旧 Port) / CIDRs / Mode / ModeChangedAt / ModeAnchor /
+// ResLow / ResHigh / AutoCheckUpdates / LastCheckedAt
+final class SettingsStore: ModeFlags {
     /// 5900 = macOS 画面共有、7455 = Sill の Remote Access (iPhone / iPad から VPN 越し)
     static let defaultPorts: [UInt16] = [5900, 7455]
     private static let legacyDefaultPort = 5900
@@ -98,11 +98,21 @@ final class SettingsStore: FlagReading {
         case .low: defaults.set("low", forKey: "Mode")
         }
         defaults.set(now(), forKey: "ModeChangedAt")
+        defaults.removeObject(forKey: "ModeAnchor")   // 選び直したら接続の有無を観測し直す
     }
 
     var modeChangedAt: Date? { defaults.object(forKey: "ModeChangedAt") as? Date }
 
-    // --- FlagReading ----------------------------------------------------
+    // --- ModeFlags ------------------------------------------------------
+
+    /// 再起動をまたいで残す。リモート中に低解像度へ固定したまま再起動しても、
+    /// 起動後に接続が無ければ自動判定へ戻れるようにするため
+    var manualAnchor: Bool? {
+        get { defaults.object(forKey: "ModeAnchor") as? Bool }
+        set { setOrRemove("ModeAnchor", newValue) }
+    }
+
+    func releaseManualMode() { setMode(.auto) }
 
     var overrideHigh: Bool { currentMode == .high }
     var forceLow: Bool { currentMode == .low }
@@ -130,7 +140,7 @@ final class SettingsStore: FlagReading {
         }
     }
 
-    private func setOrRemove(_ key: String, _ value: String?) {
+    private func setOrRemove<Value>(_ key: String, _ value: Value?) {
         if let value { defaults.set(value, forKey: key) }
         else { defaults.removeObject(forKey: key) }
     }

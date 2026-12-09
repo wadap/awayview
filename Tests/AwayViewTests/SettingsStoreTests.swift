@@ -86,6 +86,22 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertFalse(store.forceLow)
     }
 
+    // 手動モードの基準 (選んだときの接続の有無) は保存され、選び直しと解除で消える
+    func testManualAnchorIsStoredAndClearedByModeChanges() {
+        XCTAssertNil(store.manualAnchor)
+        store.setMode(.low)
+        store.manualAnchor = true
+        XCTAssertEqual(SettingsStore(defaults: defaults).manualAnchor, true, "再起動をまたいで残る")
+        store.setMode(.high)
+        XCTAssertNil(store.manualAnchor, "選び直したら観測し直す")
+        store.manualAnchor = false
+        XCTAssertEqual(store.manualAnchor, false, "「接続なし」は未観測 (nil) と区別する")
+        store.releaseManualMode()
+        XCTAssertEqual(store.currentMode, .auto)
+        XCTAssertNil(store.manualAnchor)
+        XCTAssertEqual(store.modeChangedAt, now)
+    }
+
     func testResSelectionRoundTrip() {
         store.setResLow("1920x810")
         store.setResHigh("2560x1080")
