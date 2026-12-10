@@ -28,13 +28,13 @@
 
 /* settings */
 "settings.title" = "AwayView Settings";
-"settings.port" = "Port to watch:";
+"settings.port" = "Ports to watch:";
 "settings.cidrs" = "Remote IP ranges (CIDR, one per line):";
 "settings.cidrs.note" = "Empty list disables automatic switching. Default is the Tailscale range.";
 "settings.launch_at_login" = "Launch at login";
 "settings.save" = "Save";
 "settings.saved" = "Saved. Applies within a few seconds.";
-"settings.error.port" = "Port must be an integer between 1 and 65535.";
+"settings.error.port" = "Enter ports as integers between 1 and 65535, separated by commas.";
 "settings.error.cidr" = "Invalid CIDR: %@";
 
 /* updates */
@@ -48,3 +48,17 @@
 "update.install_failed" = "Update failed: %@\nOpen the Releases page to update manually.";
 "update.open_releases" = "Open Releases Page";
 "update.ok" = "OK";
+
+"menu.hooks" = "Hooks";
+"hooks.on_low" = "After lowering (on_low)";
+"hooks.on_high" = "After restoring (on_high)";
+"hooks.none" = "(none)";
+"hooks.enabled" = "Enabled";
+"hooks.run_now" = "Run Now";
+"hooks.reveal" = "Show in Finder";
+"hooks.open_folder" = "Open Hooks Folder";
+"hooks.last.never" = "Not run since launch";
+"hooks.last.ok" = "Last run %@: OK";
+"hooks.last.exit" = "Last run %@: exit status %d";
+"hooks.last.launch_failed" = "Last run %@: could not start (%@)";
+"hooks.toggle_failed" = "Could not change %@: %@";

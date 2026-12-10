@@ -27,12 +27,13 @@ if args.contains("--list-modes") {
 
 if args.contains("--list-connections") {
     let settings = SettingsStore()
-    let monitor = ConnectionMonitor(localPort: settings.port,
+    let monitor = ConnectionMonitor(localPorts: settings.ports,
                                     matcher: CIDRMatcher(settings.cidrs))
     let ips = monitor.establishedForeignIPs()
-    print("port \(settings.port) ESTABLISHED foreign IPs: \(ips.isEmpty ? "(none)" : ips.joined(separator: ", "))")
+    let portList = settings.ports.map(String.init).joined(separator: ", ")
+    print("ports \(portList) ESTABLISHED foreign IPs: \(ips.isEmpty ? "(none)" : ips.joined(separator: ", "))")
     let matched: String = switch monitor.probe() {
-    case .remote(let ip): ip
+    case .remote(let peer): "\(peer.ip) (port \(peer.port))"
     case .none: "(none)"
     case .unavailable: "(enumeration failed)"
     }

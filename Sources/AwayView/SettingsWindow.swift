@@ -39,7 +39,7 @@ struct SettingsView: View {
     init(settings: SettingsStore, onChange: @escaping () -> Void) {
         self.settings = settings
         self.onChange = onChange
-        _portText = State(initialValue: String(settings.port))
+        _portText = State(initialValue: Self.format(settings.ports))
         _cidrText = State(initialValue: settings.cidrs.joined(separator: "\n"))
         _launchAtLogin = State(initialValue: SMAppService.mainApp.status == .enabled)
         _autoCheckUpdates = State(initialValue: settings.autoCheckEnabled)
@@ -49,9 +49,8 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(L("settings.port"))
-                TextField("5900", text: $portText)
-                    .frame(width: 80)
-                    .multilineTextAlignment(.trailing)
+                TextField(Self.format(SettingsStore.defaultPorts), text: $portText)
+                    .frame(width: 160)
             }
 
             VStack(alignment: .leading, spacing: 4) {
@@ -97,9 +96,12 @@ struct SettingsView: View {
         .frame(width: 400)
     }
 
+    private static func format(_ ports: [UInt16]) -> String {
+        ports.map(String.init).joined(separator: ", ")
+    }
+
     private func save() {
-        let trimmedPort = portText.trimmingCharacters(in: .whitespaces)
-        guard let p = Int(trimmedPort), (1...65535).contains(p) else {
+        guard let ports = SettingsStore.parsePorts(portText) else {
             message = L("settings.error.port")
             isError = true
             return
@@ -113,8 +115,8 @@ struct SettingsView: View {
             isError = true
             return
         }
-        settings.port = UInt16(p)
-        portText = String(p)
+        settings.ports = ports
+        portText = Self.format(ports)
         settings.cidrs = lines
         message = L("settings.saved")
         isError = false

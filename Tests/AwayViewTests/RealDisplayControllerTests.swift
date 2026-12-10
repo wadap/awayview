@@ -15,6 +15,10 @@ final class FakeDisplayEnvironment: DisplayEnvironment {
     var order: [CGDirectDisplayID] = []
 
     func add(_ id: CGDirectDisplayID, uuid: String, builtin: Bool = false, ready: Bool = true) {
+        // 小さい値 (1, 2...) は実機のディスプレイ ID と衝突し、ガードをすり抜けた呼び出しが
+        // 本物の CG に届いて実機の解像度を変えてしまう (発生済み)。続行させない
+        precondition(id >> 16 == 0xDEAD,
+                     "fake display id must be 0xDEAD_xxxx (got \(id)): a small id can be a real display")
         displays[id] = Display(uuid: uuid, builtin: builtin, ready: ready)
         order.append(id)
     }
@@ -32,8 +36,6 @@ final class FakeDisplayEnvironment: DisplayEnvironment {
 
 final class RealDisplayControllerTests: XCTestCase {
     let suite = "awayview-unit-tests-display"
-    // 実在しえない ID にする。小さい値 (1, 2...) は実機のディスプレイ ID と衝突し、
-    // ガードをすり抜けた呼び出しが本物の CG に届いて実機の解像度を変えてしまう
     let builtin: CGDirectDisplayID = 0xDEAD_0001
     let external: CGDirectDisplayID = 0xDEAD_0002
     var defaults: UserDefaults!

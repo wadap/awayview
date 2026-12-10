@@ -20,9 +20,9 @@ final class SettingsStoreTests: XCTestCase {
         super.tearDown()
     }
 
-    // 未設定 = 従来と同一の既定値 (5900 / Tailscale 範囲 / 自動)
+    // 未設定 = 既定値 (5900 + 7455 / Tailscale 範囲 / 自動)
     func testDefaults() {
-        XCTAssertEqual(store.port, 5900)
+        XCTAssertEqual(store.ports, [5900, 7455])
         XCTAssertEqual(store.cidrs, ["100.64.0.0/10", "fd7a:115c:a1e0::/48"])
         XCTAssertEqual(store.currentMode, .auto)
         XCTAssertFalse(store.overrideHigh)
@@ -32,13 +32,36 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertNil(store.modeChangedAt)
     }
 
-    func testPortRoundTripAndInvalidFallback() {
-        store.port = 5901
-        XCTAssertEqual(store.port, 5901)
-        defaults.set(0, forKey: "Port")       // defaults 手書きで壊された値は既定へ
-        XCTAssertEqual(store.port, 5900)
+    func testPortsRoundTripAndInvalidFallback() {
+        store.ports = [5901, 7455]
+        XCTAssertEqual(store.ports, [5901, 7455])
+        defaults.set([0, 99999], forKey: "Ports")   // defaults 手書きで壊された値は既定へ
+        XCTAssertEqual(store.ports, [5900, 7455])
+        defaults.set([5900, 0, 5900, 22], forKey: "Ports")
+        XCTAssertEqual(store.ports, [5900, 22], "範囲外を捨て、重複を除く")
+    }
+
+    // 旧キー Port からの引き継ぎ。1.0.x は設定を保存するたびに Port を書いていた
+    func testLegacyPortMigration() {
+        defaults.set(5900, forKey: "Port")
+        XCTAssertEqual(store.ports, [5900, 7455], "既定のままなら新しい既定へ")
+        defaults.set(5901, forKey: "Port")
+        XCTAssertEqual(store.ports, [5901], "変えていた人の選択は広げない")
         defaults.set(99999, forKey: "Port")
-        XCTAssertEqual(store.port, 5900)
+        XCTAssertEqual(store.ports, [5900, 7455])
+        defaults.set(5901, forKey: "Port")
+        store.ports = [5900]
+        XCTAssertEqual(store.ports, [5900], "保存後は Ports が優先。5900 だけ、も選べる")
+    }
+
+    func testParsePorts() {
+        XCTAssertEqual(SettingsStore.parsePorts("5900, 7455"), [5900, 7455])
+        XCTAssertEqual(SettingsStore.parsePorts(" 5900 7455,5900 "), [5900, 7455])
+        XCTAssertEqual(SettingsStore.parsePorts("5900"), [5900])
+        XCTAssertNil(SettingsStore.parsePorts(""))
+        XCTAssertNil(SettingsStore.parsePorts("5900, abc"))
+        XCTAssertNil(SettingsStore.parsePorts("5900, 70000"))
+        XCTAssertNil(SettingsStore.parsePorts("0"))
     }
 
     func testCIDRRoundTrip() {
@@ -61,6 +84,22 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertEqual(store.currentMode, .auto)
         XCTAssertFalse(store.overrideHigh)
         XCTAssertFalse(store.forceLow)
+    }
+
+    // 手動モードの基準 (選んだときの接続の有無) は保存され、選び直しと解除で消える
+    func testManualAnchorIsStoredAndClearedByModeChanges() {
+        XCTAssertNil(store.manualAnchor)
+        store.setMode(.low)
+        store.manualAnchor = true
+        XCTAssertEqual(SettingsStore(defaults: defaults).manualAnchor, true, "再起動をまたいで残る")
+        store.setMode(.high)
+        XCTAssertNil(store.manualAnchor, "選び直したら観測し直す")
+        store.manualAnchor = false
+        XCTAssertEqual(store.manualAnchor, false, "「接続なし」は未観測 (nil) と区別する")
+        store.releaseManualMode()
+        XCTAssertEqual(store.currentMode, .auto)
+        XCTAssertNil(store.manualAnchor)
+        XCTAssertEqual(store.modeChangedAt, now)
     }
 
     func testResSelectionRoundTrip() {

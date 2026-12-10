@@ -3,6 +3,19 @@ import Carbon.HIToolbox
 
 // メニューバー UI とアプリ全体の組み立て。メニュー構成は SwiftBar 版と同一
 // (3 モードラジオ + 解像度サブメニュー + ログ + 常駐設定 + 終了)。
+extension WatchState {
+    /// メニューバーのアイコン。状態ごとに別の絵にする: 手動の低解像度が自動の低解像度と
+    /// 同じ絵だと、手元で見ても「固定したまま」だと気づけない
+    var icon: String {
+        switch self {
+        case .home: "🏠"
+        case .low: "💻"
+        case .lowManual: "📌💻"
+        case .override: "📌"
+        }
+    }
+}
+
 final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let writer: ObservationWriter
     private let settings: SettingsStore
@@ -17,7 +30,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var relinkHotKey: HotKey?
 
     private var currentState: WatchState = .home
-    private var currentIP: String?
+    private var currentPeer: RemotePeer?
     private var lastLogged: WatchState?
     private let origin = InstallOrigin.detect()
     private let version = AppVersion.current()
@@ -41,8 +54,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             connection: SettingsBackedConnection(settings: settings),
             display: display,
             flags: settings
-        ) { [weak self] state, ip in
-            self?.stateChanged(state, ip)
+        ) { [weak self] state, peer in
+            self?.stateChanged(state, peer)
         }
         machine.onLowApplied = { Hooks.run("on_low") }
         machine.onHighRestored = { Hooks.run("on_high") }
@@ -50,6 +63,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // 連続すると sysctl 側の恒常的な問題を示す
         machine.onProbeUnavailable = { [writer] in
             writer.log("!! connection probe unavailable (holding previous state)")
+        }
+        machine.onManualReleased = { [writer] peer in
+            writer.log(WatchState.manualReleaseLog(by: peer))
         }
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -137,33 +153,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         writer.log("-- paused (\(reason))")
     }
 
-    private func stateChanged(_ state: WatchState, _ ip: String?) {
+    private func stateChanged(_ state: WatchState, _ peer: RemotePeer?) {
         currentState = state
-        currentIP = ip
+        currentPeer = peer
         if state != lastLogged {
-            switch state {
-            case .low: writer.log("-> LOW (remote connection)")
-            case .lowManual: writer.log("-> LOW (manual)")
-            case .override: writer.log("-> HIGH (override)")
-            case .home: writer.log("-> HIGH (restored)")
-            }
+            writer.log(state.transitionLog(peer: peer))
             lastLogged = state
         }
-        writer.writeState(state, remoteIP: ip)
+        writer.writeState(state, remoteIP: peer?.ip)
     }
 
     private func updateIcon() {
-        let icon: String
-        if display.resolveTarget() == nil {
-            icon = "⚠️"
-        } else {
-            switch currentState {
-            case .low, .lowManual: icon = "💻"
-            case .override: icon = "📌"
-            case .home: icon = "🏠"
-            }
-        }
-        statusItem.button?.title = icon
+        statusItem.button?.title = display.resolveTarget() == nil ? "⚠️" : currentState.icon
     }
 
     // --- 更新 ------------------------------------------------------------
@@ -344,7 +345,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         menu.addItem(disabled(L("menu.state", stateLabel())))
-        menu.addItem(disabled(L("menu.connection", currentIP ?? L("menu.connection.none"))))
+        menu.addItem(disabled(L("menu.connection", currentPeer?.ip ?? L("menu.connection.none"))))
         menu.addItem(.separator())
 
         let mode = settings.currentMode
@@ -363,6 +364,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         relinkItem.target = self
         menu.addItem(relinkItem)
         menu.addItem(.separator())
+
+        menu.addItem(hooksParent())
 
         let logItem = NSMenuItem(title: L("menu.open_log"), action: #selector(openLog), keyEquivalent: "")
         logItem.target = self
@@ -448,6 +451,108 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         parent.submenu = submenu
         return parent
+    }
+
+    // --- フック ----------------------------------------------------------
+
+    /// フックの一覧・有効 / 無効・直近の結果をまとめたサブメニュー。
+    /// 有効 = 実行ビットなので、ここでの切り替えは chmod と同じ
+    private func hooksParent() -> NSMenuItem {
+        let parent = NSMenuItem(title: L("menu.hooks"), action: nil, keyEquivalent: "")
+        let submenu = NSMenu()
+        for event in Hooks.events {
+            submenu.addItem(disabled(L("hooks.\(event)")))
+            let scripts = Hooks.list(event)
+            if scripts.isEmpty {
+                let none = disabled(L("hooks.none"))
+                none.indentationLevel = 1
+                submenu.addItem(none)
+            }
+            for script in scripts {
+                submenu.addItem(hookItem(script))
+            }
+            submenu.addItem(.separator())
+        }
+        let open = NSMenuItem(title: L("hooks.open_folder"), action: #selector(openHooksFolder), keyEquivalent: "")
+        open.target = self
+        submenu.addItem(open)
+        parent.submenu = submenu
+        return parent
+    }
+
+    private func hookItem(_ script: HookScript) -> NSMenuItem {
+        let last = Hooks.lastRun(of: script.url)
+        let failed = last.map { !$0.outcome.isSuccess } ?? false
+        let item = NSMenuItem(title: failed ? "\(script.name) ⚠️" : script.name, action: nil, keyEquivalent: "")
+        item.indentationLevel = 1
+        item.state = script.isEnabled ? .on : .off
+
+        let submenu = NSMenu()
+        submenu.addItem(disabled(hookStatusLabel(last)))
+        submenu.addItem(.separator())
+
+        let toggle = NSMenuItem(title: L("hooks.enabled"), action: #selector(toggleHook(_:)), keyEquivalent: "")
+        toggle.target = self
+        toggle.representedObject = script
+        toggle.state = script.isEnabled ? .on : .off
+        submenu.addItem(toggle)
+
+        let run = NSMenuItem(title: L("hooks.run_now"),
+                             action: script.isEnabled ? #selector(runHookNow(_:)) : nil, keyEquivalent: "")
+        run.target = self
+        run.representedObject = script
+        run.isEnabled = script.isEnabled
+        submenu.addItem(run)
+
+        let reveal = NSMenuItem(title: L("hooks.reveal"), action: #selector(revealHook(_:)), keyEquivalent: "")
+        reveal.target = self
+        reveal.representedObject = script
+        submenu.addItem(reveal)
+
+        item.submenu = submenu
+        return item
+    }
+
+    private func hookStatusLabel(_ last: HookRun?) -> String {
+        guard let last else { return L("hooks.last.never") }
+        let f = DateFormatter()
+        f.dateFormat = "MM-dd HH:mm"
+        let at = f.string(from: last.at)
+        switch last.outcome {
+        case .exited(0): return L("hooks.last.ok", at)
+        case .exited(let status): return L("hooks.last.exit", at, Int(status))
+        case .launchFailed(let reason): return L("hooks.last.launch_failed", at, reason)
+        }
+    }
+
+    @objc private func toggleHook(_ sender: NSMenuItem) {
+        guard let script = sender.representedObject as? HookScript else { return }
+        do {
+            try Hooks.setEnabled(script.url, !script.isEnabled)
+        } catch {
+            alert(L("hooks.toggle_failed", script.name, error.localizedDescription))
+        }
+    }
+
+    @objc private func runHookNow(_ sender: NSMenuItem) {
+        guard let script = sender.representedObject as? HookScript else { return }
+        Hooks.runNow(script)
+    }
+
+    // 開くのではなく Finder で選択する。拡張子の無い実行ファイルを開くと
+    // ターミナルで実行されてしまう
+    @objc private func revealHook(_ sender: NSMenuItem) {
+        guard let script = sender.representedObject as? HookScript else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([script.url])
+    }
+
+    @objc private func openHooksFolder() {
+        // 初回でも置き場所が分かるよう、無ければ作ってから開く
+        for event in Hooks.events {
+            try? FileManager.default.createDirectory(at: Hooks.directory(for: event),
+                                                     withIntermediateDirectories: true)
+        }
+        NSWorkspace.shared.open(Hooks.hooksDir)
     }
 
     // --- アクション -------------------------------------------------------

@@ -22,7 +22,7 @@ let package = Package(
         ),
         .testTarget(
             name: "AwayViewTests",
-            dependencies: ["AwayView"],
+            dependencies: ["AwayView", "CShim"],
             path: "Tests/AwayViewTests"
         ),
     ]

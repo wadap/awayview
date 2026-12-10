@@ -11,8 +11,9 @@ to read. AwayView switches the Mac to a lower resolution so everything is
 bigger, then switches back when you leave.
 
 ## How it works
-- A menu bar app polls established TCP connections to a watched port
-  (default 5900 = macOS Screen Sharing) via sysctl — no root, no shell-outs.
+- A menu bar app polls established TCP connections to the watched ports
+  (default 5900 = macOS Screen Sharing and 7455 = [Sill](https://getsill.app)
+  Remote Access, for iPhone and iPad) via sysctl — no root, no shell-outs.
 - If the peer address falls inside configured CIDR ranges
   (default: the Tailscale range 100.64.0.0/10 + fd7a:115c:a1e0::/48),
   the display switches to a low resolution after a short settle delay.
@@ -38,8 +39,11 @@ Or download the notarized app from
     make install       # builds dist/AwayView.app, copies to ~/Applications, launches
 
 ## Menu bar
-🏠 home / 💻 low / 📌 pinned high / ⚠️ no target display.
+🏠 home / 💻 low / 📌 pinned high / 📌💻 pinned low / ⚠️ no target display.
 Modes: Automatic / High resolution (home) / Low resolution (away).
+A pinned mode lasts until the remote connection next starts or ends, then the
+app goes back to Automatic. A low resolution pinned during a remote session
+does not stay on the display after you disconnect.
 Resolution pickers for both high and low sides.
 
 The menu also shows the running version and checks GitHub for newer releases
@@ -53,13 +57,19 @@ effect the next time you launch AwayView. Automatic checking can be turned off
 in Settings.
 
 ## Settings
-Menu → Settings…: watched port, remote CIDR ranges (one per line; empty list
+Menu → Settings…: watched ports (comma-separated), remote CIDR ranges (one per line; empty list
 disables automatic switching), launch at login. Changes apply within seconds.
 
 ## Hooks
 Executable files in `~/.config/awayview/hooks/on_low.d/` and `on_high.d/`
 run (in name order) after each successful switch. Failures are logged and
 never block the watcher.
+
+Menu → Hooks lists them per event, with a checkmark on the enabled ones. Each
+hook has a submenu: the result of its last run since launch, Enabled (toggles
+the executable bit, same as `chmod`), Run Now, and Show in Finder. A hook whose
+last run failed is marked ⚠️. Add or remove hooks by adding or removing files
+(Open Hooks Folder).
 
 ## Observability
 `~/.local/state/awayview/state` (current STATE/REMOTE_IP/CHANGED_AT) and

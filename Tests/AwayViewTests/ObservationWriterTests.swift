@@ -62,3 +62,35 @@ final class ObservationWriterTests: XCTestCase {
         """)
     }
 }
+
+// watch.log の文言。接続元とポートが残らないと、あとから「何がつないで下がったか」を追えない
+final class TransitionLogTests: XCTestCase {
+    private let peer = RemotePeer(ip: "100.79.107.126", port: 7455)
+
+    func testLowLinesNameThePeerAndPort() {
+        XCTAssertEqual(WatchState.low.transitionLog(peer: peer),
+                       "-> LOW (remote connection 100.79.107.126 on port 7455)")
+        XCTAssertEqual(WatchState.lowManual.transitionLog(peer: peer),
+                       "-> LOW (manual, connection 100.79.107.126 on port 7455)")
+        XCTAssertEqual(WatchState.lowManual.transitionLog(peer: nil), "-> LOW (manual)")
+    }
+
+    func testHighLines() {
+        XCTAssertEqual(WatchState.home.transitionLog(peer: nil), "-> HIGH (restored)")
+        XCTAssertEqual(WatchState.override.transitionLog(peer: nil), "-> HIGH (override)")
+        XCTAssertEqual(WatchState.override.transitionLog(peer: peer),
+                       "-> HIGH (override, connection 100.79.107.126 on port 7455)")
+    }
+
+    func testManualReleaseLines() {
+        XCTAssertEqual(WatchState.manualReleaseLog(by: nil), "-- manual mode released (connection ended)")
+        XCTAssertEqual(WatchState.manualReleaseLog(by: peer),
+                       "-- manual mode released (connection from 100.79.107.126 on port 7455)")
+    }
+
+    // メニューバーのアイコンは状態ごとに別。手動の低解像度が自動と同じ絵だった (2026-12-01)
+    func testEveryStateHasItsOwnIcon() {
+        let icons = WatchState.allCases.map(\.icon)
+        XCTAssertEqual(Set(icons).count, WatchState.allCases.count, "\(icons)")
+    }
+}

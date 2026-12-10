@@ -34,7 +34,7 @@
 "settings.launch_at_login" = "ログイン時に起動";
 "settings.save" = "保存";
 "settings.saved" = "保存しました。数秒以内に反映されます。";
-"settings.error.port" = "ポートは 1〜65535 の整数で入力してください。";
+"settings.error.port" = "ポートは 1〜65535 の整数をカンマ区切りで入力してください。";
 "settings.error.cidr" = "不正な CIDR: %@";
 
 /* updates */
@@ -48,3 +48,17 @@
 "update.install_failed" = "更新に失敗しました: %@\nReleases ページから手動で更新してください。";
 "update.open_releases" = "Releases を開く";
 "update.ok" = "OK";
+
+"menu.hooks" = "フック";
+"hooks.on_low" = "解像度を下げた後 (on_low)";
+"hooks.on_high" = "元に戻した後 (on_high)";
+"hooks.none" = "(なし)";
+"hooks.enabled" = "有効";
+"hooks.run_now" = "いま実行";
+"hooks.reveal" = "Finder に表示";
+"hooks.open_folder" = "フックのフォルダを開く";
+"hooks.last.never" = "起動してから未実行";
+"hooks.last.ok" = "前回 %@: 成功";
+"hooks.last.exit" = "前回 %@: 終了コード %d";
+"hooks.last.launch_failed" = "前回 %@: 起動できず (%@)";
+"hooks.toggle_failed" = "%@ を変更できませんでした: %@";
