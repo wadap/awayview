@@ -75,7 +75,7 @@ final class ConnectionProbeTests: XCTestCase {
 
     func testMatchingConnectionIsRemote() {
         XCTAssertEqual(monitor(code: 1, ips: ["100.79.107.126"]).probe(),
-                       .remote("100.79.107.126"))
+                       .remote(RemotePeer(ip: "100.79.107.126", port: 5900)))
     }
 
     func testConnectionOutsideCIDRIsNone() {
@@ -108,7 +108,7 @@ final class MultiPortProbeTests: XCTestCase {
 
     func testConnectionOnSecondPortIsRemote() {
         XCTAssertEqual(monitor([7455: ["100.79.107.126"]], ports: [5900, 7455]).probe(),
-                       .remote("100.79.107.126"))
+                       .remote(RemotePeer(ip: "100.79.107.126", port: 7455)), "どのポートへの接続かも返す")
     }
 
     func testUnwatchedPortIsIgnored() {
@@ -119,7 +119,7 @@ final class MultiPortProbeTests: XCTestCase {
     func testCollectsForeignIPsAcrossPorts() {
         let m = monitor([5900: ["192.168.1.5"], 7455: ["100.79.107.126"]], ports: [5900, 7455])
         XCTAssertEqual(m.enumerateForeignIPs(), ["192.168.1.5", "100.79.107.126"])
-        XCTAssertEqual(m.probe(), .remote("100.79.107.126"), "CIDR 外の接続に隠されない")
+        XCTAssertEqual(m.probe(), .remote(RemotePeer(ip: "100.79.107.126", port: 7455)), "CIDR 外の接続に隠されない")
     }
 
     func testFailureOnAnyPortIsUnavailable() {

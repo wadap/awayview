@@ -6,11 +6,12 @@ import XCTest
 
 final class MockConnection: ConnectionObserving {
     var ip: String?
+    var port: UInt16 = 5900
     /// nil でない間は ip を無視して この値を返す (列挙失敗の再現用)
     var forced: ConnectionProbe?
     func probe() -> ConnectionProbe {
         if let forced { return forced }
-        if let ip { return .remote(ip) }
+        if let ip { return .remote(RemotePeer(ip: ip, port: port)) }
         return ConnectionProbe.none
     }
 }
@@ -46,18 +47,26 @@ final class MockDisplay: DisplayControlling {
     func count(_ prefix: String) -> Int { events.filter { $0.hasPrefix(prefix) }.count }
 }
 
-final class MockFlags: FlagReading {
-    var overrideHigh = false
-    var forceLow = false
+/// SettingsStore と同じ約束を持つ: モードを選び直すと anchor は nil に戻る
+final class MockFlags: ModeFlags {
+    var overrideHigh = false { didSet { manualAnchor = nil } }
+    var forceLow = false { didSet { manualAnchor = nil } }
     var resLow: String?
     var resHigh: String?
+    var manualAnchor: Bool?
+
+    func releaseManualMode() {
+        overrideHigh = false
+        forceLow = false
+    }
 }
 
 final class StateMachineTests: XCTestCase {
     var conn: MockConnection!
     var display: MockDisplay!
     var flags: MockFlags!
-    var states: [(WatchState, String?)] = []
+    var states: [(WatchState, RemotePeer?)] = []
+    var releases: [RemotePeer?] = []
     var lowHooks = 0
     var highHooks = 0
     var unavailableCount = 0
@@ -72,6 +81,7 @@ final class StateMachineTests: XCTestCase {
         display = MockDisplay()
         flags = MockFlags()
         states = []
+        releases = []
         lowHooks = 0
         highHooks = 0
         unavailableCount = 0
@@ -81,16 +91,17 @@ final class StateMachineTests: XCTestCase {
                           clock: { [unowned self] in
                               self.time += self.step
                               return self.time
-                          }) { [weak self] state, ip in
-            self?.states.append((state, ip))
+                          }) { [weak self] state, peer in
+            self?.states.append((state, peer))
         }
+        sm.onManualReleased = { [weak self] peer in self?.releases.append(peer) }
         sm.onLowApplied = { [weak self] in self?.lowHooks += 1 }
         sm.onHighRestored = { [weak self] in self?.highHooks += 1 }
         sm.onProbeUnavailable = { [weak self] in self?.unavailableCount += 1 }
     }
 
     private var lastState: WatchState? { states.last?.0 }
-    private var lastIP: String? { states.last?.1 }
+    private var lastIP: String? { states.last?.1?.ip }
 
     // 1) 起動直後・接続なし → home (キャッシュ無しでも前進し、追従 capture する)
     func testStartupNoConnectionIsHome() {
@@ -452,6 +463,109 @@ final class StateMachineTests: XCTestCase {
         for _ in 0..<3 { sm.tick() }
         XCTAssertEqual(display.count("capture:follow"), followsBefore)
         XCTAssertEqual(display.count("capture:ifMissing"), 1)
+    }
+
+    // --- 手動モードの期限 ---------------------------------------------------
+
+    // 29) リモート中に選んだ低解像度は、切断で自動判定へ戻り、ホームへ復帰する
+    //     (2026-12-01 の実例: 固定したまま切断し、手元で起こしても低解像度だった)
+    func testManualLowChosenWhileRemoteIsReleasedOnDisconnect() {
+        goLow()
+        flags.forceLow = true
+        sm.tick()
+        XCTAssertEqual(lastState, .lowManual)
+        let restoresBefore = display.count("restore")
+        conn.ip = nil
+        sm.tick()
+        XCTAssertFalse(flags.forceLow, "切断で自動判定へ戻す")
+        XCTAssertEqual(lastState, .home)
+        XCTAssertEqual(display.count("restore"), restoresBefore + 1)
+        XCTAssertEqual(releases, [nil], "切断で戻したことを 1 回だけ知らせる")
+    }
+
+    // 30) 接続が無いときに選んだ高解像度は、接続が来たら自動判定へ戻り、SETTLE を経て下がる
+    //     (古い「高解像度に固定」が次のリモート接続で下がるのを妨げないため)
+    func testManualHighChosenWhileAwayIsReleasedOnConnect() {
+        sm.tick()
+        flags.overrideHigh = true
+        sm.tick()
+        XCTAssertEqual(lastState, .override)
+        conn.ip = "100.99.1.2"
+        conn.port = 7455
+        sm.tick()                       // 戻す + 一段階目
+        XCTAssertFalse(flags.overrideHigh)
+        XCTAssertEqual(releases, [RemotePeer(ip: "100.99.1.2", port: 7455)])
+        sm.tick()                       // 二段階目
+        XCTAssertEqual(lastState, .low)
+    }
+
+    // 31) 接続の有無が変わらないあいだは、手動モードは何 tick でも保たれる
+    func testManualModeHoldsWhileConnectionIsUnchanged() {
+        goLow()
+        flags.overrideHigh = true
+        for _ in 0..<5 { sm.tick() }
+        XCTAssertTrue(flags.overrideHigh)
+        XCTAssertEqual(lastState, .override)
+
+        flags.overrideHigh = false
+        conn.ip = nil
+        sm.tick()                       // home
+        flags.forceLow = true
+        for _ in 0..<5 { sm.tick() }
+        XCTAssertTrue(flags.forceLow)
+        XCTAssertEqual(lastState, .lowManual)
+        XCTAssertEqual(releases.count, 0)
+    }
+
+    // 32) 列挙失敗は「接続が変わった」証拠ではないので、手動モードを戻さない
+    func testUnavailableProbeDoesNotReleaseManualMode() {
+        goLow()
+        flags.forceLow = true
+        sm.tick()
+        conn.forced = .unavailable
+        for _ in 0..<3 { sm.tick() }
+        XCTAssertTrue(flags.forceLow)
+        conn.forced = nil               // 読めるようになったら、接続は続いている
+        sm.tick()
+        XCTAssertTrue(flags.forceLow)
+        XCTAssertEqual(lastState, .lowManual)
+    }
+
+    // 33) 選んだ直後に列挙が失敗していたら、最初に読めた接続の有無を基準にする
+    func testAnchorWaitsForTheFirstReadableProbe() {
+        goLow()
+        conn.forced = .unavailable
+        flags.forceLow = true
+        sm.tick()
+        XCTAssertNil(flags.manualAnchor)
+        conn.forced = nil
+        sm.tick()
+        XCTAssertEqual(flags.manualAnchor, true)
+        XCTAssertTrue(flags.forceLow)
+    }
+
+    // 34) 固定中に選び直したら、その時点の接続の有無から数え直す
+    func testReselectingModeReanchors() {
+        sm.tick()
+        flags.forceLow = true
+        sm.tick()                       // anchor: 接続なし
+        conn.ip = "100.99.1.2"
+        flags.forceLow = false          // 接続が来たあとで選び直す
+        flags.overrideHigh = true
+        sm.tick()                       // anchor: 接続あり (戻さない)
+        XCTAssertTrue(flags.overrideHigh)
+        XCTAssertEqual(lastState, .override)
+        conn.ip = nil
+        sm.tick()
+        XCTAssertFalse(flags.overrideHigh)
+        XCTAssertEqual(lastState, .home)
+    }
+
+    // 35) 接続元のポートも状態と一緒に渡る (どのサービスへの接続で下がったかをログに残すため)
+    func testPeerPortIsReported() {
+        conn.port = 7455
+        goLow()
+        XCTAssertEqual(states.last?.1, RemotePeer(ip: "100.99.1.2", port: 7455))
     }
 
     private func goLow() {

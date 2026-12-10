@@ -33,7 +33,7 @@ if args.contains("--list-connections") {
     let portList = settings.ports.map(String.init).joined(separator: ", ")
     print("ports \(portList) ESTABLISHED foreign IPs: \(ips.isEmpty ? "(none)" : ips.joined(separator: ", "))")
     let matched: String = switch monitor.probe() {
-    case .remote(let ip): ip
+    case .remote(let peer): "\(peer.ip) (port \(peer.port))"
     case .none: "(none)"
     case .unavailable: "(enumeration failed)"
     }

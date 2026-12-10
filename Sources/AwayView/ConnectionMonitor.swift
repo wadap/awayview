@@ -21,22 +21,24 @@ struct ConnectionMonitor: ConnectionObserving {
     }
 
     func probe() -> ConnectionProbe {
-        guard let ips = enumerateForeignIPs() else { return .unavailable }
-        if let ip = ips.first(where: matcher.matches) { return .remote(ip) }
+        guard let peers = enumeratePeers() else { return .unavailable }
+        if let peer = peers.first(where: { matcher.matches($0.ip) }) { return .remote(peer) }
         return ConnectionProbe.none
     }
 
-    /// local port が監視ポートのどれかに一致する ESTABLISHED 接続の foreign IP 一覧。
+    /// local port が監視ポートのどれかに一致する ESTABLISHED 接続の相手一覧。
     /// 1 ポートでも列挙に失敗したら nil (「接続 0 件」と区別するため空配列にしない。
     /// 一部だけ読めた結果で「接続なし」と判定すると、切断と誤認して解像度を戻してしまう)
-    func enumerateForeignIPs() -> [String]? {
-        var all: [String] = []
+    func enumeratePeers() -> [RemotePeer]? {
+        var all: [RemotePeer] = []
         for port in localPorts {
             guard let ips = enumerateForeignIPs(on: port) else { return nil }
-            all += ips
+            all += ips.map { RemotePeer(ip: $0, port: port) }
         }
         return all
     }
+
+    func enumerateForeignIPs() -> [String]? { enumeratePeers()?.map(\.ip) }
 
     private func enumerateForeignIPs(on port: UInt16) -> [String]? {
         var out = [CChar](repeating: 0, count: 16 * 1024)
